@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+psycopg[binary]
+pydantic
+pydantic-settings
+alembic
+faker
+pytest
+httpx
+redis>=5.0,<7.0

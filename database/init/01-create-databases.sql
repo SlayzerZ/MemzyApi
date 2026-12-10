@@ -1,0 +1,1 @@
+CREATE DATABASE miamzy_test WITH OWNER = miamzy ENCODING = 'UTF8';

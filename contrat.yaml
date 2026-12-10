@@ -1,0 +1,624 @@
+openapi: 3.1.0
+
+info:
+  title: Miamzy API
+  description: API de gestion des commandes, utilisateurs, paiements et codes promotionnels de Miamzy
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Serveur local
+
+tags:
+  - name: Orders
+    description: Gestion des commandes
+  - name: Payments
+    description: Gestion des paiements
+  - name: Users
+    description: Gestion des utilisateurs
+  - name: Promo Codes
+    description: Gestion des codes promotionnels
+
+paths:
+
+  /orders:
+    get:
+      tags:
+        - Orders
+      summary: Lister les commandes
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+      responses:
+        "200":
+          description: Liste des commandes retournée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+                  orders:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Order"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /orders/{order_id}:
+    get:
+      tags:
+        - Orders
+      summary: Consulter une commande
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Commande trouvée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /restaurants/{restaurant_id}/orders:
+    post:
+      tags:
+        - Orders
+      summary: Créer une commande dans un restaurant
+      parameters:
+        - name: restaurant_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderCreate"
+            examples:
+              without_promo:
+                summary: Commande sans code promo
+                value:
+                  user_id: "00000000-0000-0000-0000-000000000001"
+                  items:
+                    - menu_item_id: "00000000-0000-0000-0000-000000000002"
+                      quantity: 2
+              with_promo:
+                summary: Commande avec code promo
+                value:
+                  user_id: "00000000-0000-0000-0000-000000000001"
+                  items:
+                    - menu_item_id: "00000000-0000-0000-0000-000000000002"
+                      quantity: 2
+                  promo_code: "MIAMZY10"
+      responses:
+        "201":
+          description: Commande créée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  order:
+                    $ref: "#/components/schemas/Order"
+        "404":
+          description: Restaurant, utilisateur ou plat inexistant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Restaurant fermé, plat indisponible ou code promo invalide
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /orders/{order_id}/payments:
+    post:
+      tags:
+        - Payments
+      summary: Payer une commande
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Clé permettant d'éviter le traitement multiple d'une même requête.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentCreate"
+      responses:
+        "201":
+          description: Paiement effectué
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  payment:
+                    $ref: "#/components/schemas/Payment"
+                  order_status:
+                    type: string
+        "400":
+          description: Clé d'idempotence absente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Commande déjà payée, non payable ou clé réutilisée avec un contenu différent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /users/{user_id}:
+    get:
+      tags:
+        - Users
+      summary: Consulter le profil d'un utilisateur
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Profil utilisateur trouvé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /promo-codes:
+    post:
+      tags:
+        - Promo Codes
+      summary: Créer un code promotionnel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromoCodeCreate"
+      responses:
+        "201":
+          description: Code promotionnel créé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromoCode"
+        "409":
+          description: Code promotionnel déjà existant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+    get:
+      tags:
+        - Promo Codes
+      summary: Lister les codes promotionnels
+      responses:
+        "200":
+          description: Liste des codes promotionnels
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PromoCode"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /promo-codes/{promo_id}:
+    get:
+      tags:
+        - Promo Codes
+      summary: Consulter un code promotionnel
+      parameters:
+        - name: promo_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Code promotionnel trouvé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromoCode"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /promo-codes/{promo_id}/status:
+    patch:
+      tags:
+        - Promo Codes
+      summary: Modifier le statut d'un code promotionnel
+      parameters:
+        - name: promo_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromoCodeStatusUpdate"
+      responses:
+        "200":
+          description: Statut du code promotionnel modifié
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromoCode"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+components:
+
+  schemas:
+
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        restaurant_id:
+          type: string
+          format: uuid
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItem"
+        subtotal:
+          type: number
+          minimum: 0
+          description: Montant total avant remise.
+        discount_amount:
+          type: number
+          minimum: 0
+          description: Montant de la remise appliquée.
+        promo_code:
+          type:
+            - string
+            - "null"
+          description: Code promotionnel appliqué, null si aucune promotion.
+        total:
+          type: number
+          minimum: 0
+          description: Montant final après remise.
+        status:
+          type: string
+          enum: [pending, confirmed, preparing, delivered, cancelled]
+        payment_status:
+          type: string
+          enum: [unpaid, paid, failed]
+      required:
+        - id
+        - user_id
+        - restaurant_id
+        - subtotal
+        - discount_amount
+        - promo_code
+        - total
+        - status
+        - payment_status
+
+    OrderItem:
+      type: object
+      properties:
+        menu_item_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        unit_price:
+          type: number
+          minimum: 0
+      required:
+        - menu_item_id
+        - name
+        - quantity
+        - unit_price
+
+    OrderCreate:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            properties:
+              menu_item_id:
+                type: string
+                format: uuid
+              quantity:
+                type: integer
+                minimum: 1
+            required:
+              - menu_item_id
+              - quantity
+        promo_code:
+          type:
+            - string
+            - "null"
+          minLength: 3
+          maxLength: 50
+          description: Code promotionnel facultatif.
+      required:
+        - user_id
+        - items
+
+    PaymentCreate:
+      type: object
+      properties:
+        payment_method:
+          type: string
+          enum: [card, cash]
+      required:
+        - payment_method
+
+    Payment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        order_id:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          minimum: 0
+          description: Montant réellement payé après remise.
+        payment_method:
+          type: string
+        status:
+          type: string
+          enum: [paid, failed]
+      required:
+        - id
+        - order_id
+        - amount
+        - payment_method
+        - status
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        first_name:
+          type: string
+        last_name:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        address:
+          type: string
+      required:
+        - id
+        - first_name
+        - last_name
+        - email
+
+    PromoCodeCreate:
+      type: object
+      properties:
+        code:
+          type: string
+          minLength: 3
+          maxLength: 50
+          example: MIAMZY10
+        discount_percent:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 100
+          example: 10
+        max_uses:
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          description: Nombre maximal d'utilisations. Null signifie illimité.
+        starts_at:
+          type: string
+          format: date-time
+        expires_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+      required:
+        - code
+        - discount_percent
+        - starts_at
+
+    PromoCode:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        discount_percent:
+          type: number
+        max_uses:
+          type:
+            - integer
+            - "null"
+        uses_count:
+          type: integer
+          minimum: 0
+        is_active:
+          type: boolean
+        starts_at:
+          type: string
+          format: date-time
+        expires_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - code
+        - discount_percent
+        - max_uses
+        - uses_count
+        - is_active
+        - starts_at
+        - expires_at
+        - created_at
+
+    PromoCodeStatusUpdate:
+      type: object
+      properties:
+        is_active:
+          type: boolean
+      required:
+        - is_active
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+          required:
+            - code
+            - message
+      required:
+        - error
+
+  responses:
+
+    NotFound:
+      description: Ressource introuvable
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    ValidationError:
+      description: Données ou paramètres invalides
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    ServerError:
+      description: Erreur interne du serveur
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
