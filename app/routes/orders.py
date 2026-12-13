@@ -5,15 +5,35 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
-from app.models import Order
+from app.models import Order, User
 from app.schemas.order import OrderListResponse, OrderResponse
 from app.schemas.payment import PaymentCreate, PaymentResponse
 from app.services.payment_service import create_payment
+from app.middleware.dependencies import get_current_user
 
 router = APIRouter(
     prefix="/orders",
     tags=["Orders"],
 )
+
+def check_order_access(order: Order, current_user: User):
+    """
+    Vérifie si l'utilisateur peut accéder à cette commande.
+    """
+
+    if current_user.role == "admin":
+        return
+
+    if current_user.role == "client" and order.user_id == current_user.id:
+        return
+
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail={
+            "code": "ORDER_NOT_FOUND",
+            "message": "La commande demandée est introuvable.",
+        },
+    )
 
 # GET /api/v1/orders
 @router.get("", response_model=OrderListResponse)
@@ -21,20 +41,39 @@ def list_orders(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
-    total = db.scalar(
-        select(func.count()).select_from(Order)
-    ) or 0
+    # Les livreurs n'ont pas encore de système d'affectation.
+    if current_user.role == "delivery":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "ACCESS_FORBIDDEN",
+                "message": "Accès réservé aux clients et administrateurs.",
+            },
+        )
+    
+    statement = select(Order)
+    
+    # Un client ne voit que ses commandes.
+    if current_user.role == "client":
+        statement = statement.where(Order.user_id == current_user.id)
 
-    statement = (
-        select(Order)
+    total_statement = (
+        select(func.count()).select_from(statement.subquery())
+    )
+    
+    total = db.scalar(total_statement) or 0
+
+    orders_statement = (
+        statement
         .options(selectinload(Order.items))
         .order_by(Order.created_at.desc())
         .limit(limit)
         .offset(offset)
     )
 
-    orders = db.scalars(statement).all()
+    orders = db.scalars(orders_statement).all()
 
     return OrderListResponse(
         items=orders,
@@ -55,6 +94,7 @@ def list_orders(
 def get_order(
     order_id: UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     statement = (
         select(Order)
@@ -72,6 +112,8 @@ def get_order(
                 "message": "La commande demandée est introuvable.",
             },
         )
+        
+    check_order_access(order, current_user)
 
     return order
 
@@ -90,7 +132,23 @@ def pay_order(
         alias="Idempotency-Key",
     ),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
+    order = db.get(Order, order_id)
+    
+    # Vérifie que la commande existe.
+    if order is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "ORDER_NOT_FOUND",
+                "message": "La commande demandée est introuvable.",
+            },
+        )
+    
+    # Vérifie que la commande appartient à l'utilisateur.
+    check_order_access(order, current_user)
+    
     if not idempotency_key or not idempotency_key.strip():
         raise HTTPException(
             status_code=400,

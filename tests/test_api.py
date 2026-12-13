@@ -1,7 +1,14 @@
 from decimal import Decimal
 
+from app.middleware.jwt import create_access_token
 from app.models import User, Restaurant, MenuItem, Order, OrderItem, Payment, IdempotencyKey
 
+def get_auth_headers(user):
+    token = create_access_token(user.id, user.role)
+
+    return {
+        "Authorization": f"Bearer {token}"
+    }
 
 def create_test_data(db):
     user = User(
@@ -10,6 +17,8 @@ def create_test_data(db):
         email="jean.dupont@example.com",
         phone="0600000000",
         address="Lyon",
+        password="azerty",
+        role="client"
     )
 
     restaurant = Restaurant(
@@ -37,7 +46,8 @@ def create_test_data(db):
 
 def test_list_orders(client, db_session):
     user, restaurant, menu_item = create_test_data(db_session)
-
+    headers = get_auth_headers(user)
+    
     order = Order(
         user_id=user.id,
         restaurant_id=restaurant.id,
@@ -63,7 +73,7 @@ def test_list_orders(client, db_session):
     )
     db_session.commit()
 
-    response = client.get("/api/v1/orders")
+    response = client.get("/api/v1/orders",headers=headers)
 
     assert response.status_code == 200
     assert response.json()["total"] == 1
@@ -73,6 +83,7 @@ def test_list_orders(client, db_session):
 
 def test_get_order(client, db_session):
     user, restaurant, menu_item = create_test_data(db_session)
+    headers = get_auth_headers(user)
 
     order = Order(
         user_id=user.id,
@@ -99,7 +110,7 @@ def test_get_order(client, db_session):
     )
     db_session.commit()
 
-    response = client.get(f"/api/v1/orders/{order.id}")
+    response = client.get(f"/api/v1/orders/{order.id}", headers=headers)
 
     assert response.status_code == 200
     assert response.json()["id"] == str(order.id)
@@ -107,6 +118,7 @@ def test_get_order(client, db_session):
 
 def test_create_order(client, db_session):
     user, restaurant, menu_item = create_test_data(db_session)
+    headers = get_auth_headers(user)
 
     response = client.post(
         f"/api/v1/restaurants/{restaurant.id}/orders",
@@ -119,6 +131,7 @@ def test_create_order(client, db_session):
                 }
             ],
         },
+        headers=headers,
     )
 
     assert response.status_code == 201
@@ -128,8 +141,9 @@ def test_create_order(client, db_session):
 
 def test_get_user(client, db_session):
     user, restaurant, menu_item = create_test_data(db_session)
+    headers = get_auth_headers(user)
 
-    response = client.get(f"/api/v1/users/{user.id}")
+    response = client.get(f"/api/v1/users/{user.id}", headers=headers)
 
     assert response.status_code == 200
     assert response.json()["email"] == "jean.dupont@example.com"
@@ -140,6 +154,8 @@ def create_unpaid_order(db_session):
         first_name="Jean",
         last_name="Dupont",
         email="idempotency@test.com",
+        password="mario",
+        role="client"
     )
 
     restaurant = Restaurant(
@@ -166,13 +182,14 @@ def create_unpaid_order(db_session):
     db_session.commit()
     db_session.refresh(order)
 
-    return order
+    return order, user
 
 
 def test_payment_idempotency_three_requests(client, db_session):
-    order = create_unpaid_order(db_session)
+    order, user = create_unpaid_order(db_session)
 
     headers = {
+        **get_auth_headers(user),
         "Idempotency-Key": "test-payment-001"
     }
 
@@ -218,9 +235,10 @@ def test_payment_idempotency_three_requests(client, db_session):
 
 
 def test_payment_same_key_different_payload(client, db_session):
-    order = create_unpaid_order(db_session)
+    order, user = create_unpaid_order(db_session)
 
     headers = {
+        **get_auth_headers(user),
         "Idempotency-Key": "test-payment-002"
     }
 
@@ -249,11 +267,13 @@ def test_payment_same_key_different_payload(client, db_session):
 
 
 def test_payment_without_idempotency_key(client, db_session):
-    order = create_unpaid_order(db_session)
+    order, user = create_unpaid_order(db_session)
+    headers = get_auth_headers(user)
 
     response = client.post(
         f"/api/v1/orders/{order.id}/payments",
         json={"payment_method": "card"},
+        headers=headers,
     )
 
     assert response.status_code == 400

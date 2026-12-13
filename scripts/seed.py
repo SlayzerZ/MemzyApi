@@ -1,12 +1,12 @@
 import random
 import uuid
-import hashlib
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 from faker import Faker
 from sqlalchemy import func, select
 
+from app.middleware.password import hash_password
 from app.database import SessionLocal
 from app.models import (
     User,
@@ -17,6 +17,7 @@ from app.models import (
     Payment,
     PromoCode,
 )
+
 
 fake = Faker("fr_FR")
 
@@ -74,13 +75,34 @@ def create_users(db):
                 email=f"client_{user_id.hex}@example.com",
                 phone=fake.phone_number()[:20],
                 address=fake.address().replace("\n", ", ")[:255],
-                password=hashlib.sha256(fake.password().encode('utf-8')).hexdigest()
+                password=hash_password(fake.password()),
+                role="client"
             )
         )
 
     db.add_all(users)
     db.flush()
     print(f"Utilisateurs : {existing + missing} au total.")
+
+
+def create_spuser(db, role):
+    
+    user_id = uuid.uuid4()
+    password = fake.password()
+    user = User(
+        id=user_id,
+        first_name=fake.first_name(),
+        last_name=fake.last_name(),
+        email=f"{role}_{user_id.hex}@example.com",
+        phone=fake.phone_number()[:20],
+        address=fake.address().replace("\n", ", ")[:255],
+        password=hash_password(password),
+        role=role,
+    )
+    
+    db.add(user)
+    db.flush()
+    print(f"Nouvel Utilisateur Crée; Rôle : {role}, Password : {password}")
 
 
 def create_restaurants(db):
@@ -333,6 +355,8 @@ def main():
             create_restaurants(db)
             promo_codes = create_promo_codes(db)
             create_orders(db, promo_codes)
+            create_spuser(db, "delivery")
+            create_spuser(db, "admin")
 
             db.commit()
             print("\nSeed terminé avec succès.")

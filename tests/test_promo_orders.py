@@ -4,16 +4,25 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from fastapi import HTTPException
 
+from app.middleware.jwt import create_access_token
 from app.models import User, Restaurant, MenuItem, PromoCode
 from app.schemas.order import OrderItemCreate
 from app.services.order_service import create_order
 
+def get_auth_headers(user):
+    token = create_access_token(user.id, user.role)
+
+    return {
+        "Authorization": f"Bearer {token}"
+    }
 
 def create_promo_test_data(db_session, max_uses=None, is_active=True):
     user = User(
         first_name="Jean",
         last_name="Dupont",
         email="promo.test@example.com",
+        password="promo",
+        role="client",
     )
 
     restaurant = Restaurant(
@@ -69,10 +78,12 @@ def create_order_payload(user, menu_item, quantity=2, promo_code=None):
 
 def test_create_order_without_promo(client, db_session):
     user, restaurant, menu_item, promo = create_promo_test_data(db_session)
+    headers = get_auth_headers(user)
 
     response = client.post(
         f"/api/v1/restaurants/{restaurant.id}/orders",
         json=create_order_payload(user, menu_item),
+        headers=headers
     )
 
     assert response.status_code == 201
@@ -90,10 +101,12 @@ def test_create_order_without_promo(client, db_session):
 
 def test_create_order_with_valid_promo(client, db_session):
     user, restaurant, menu_item, promo = create_promo_test_data(db_session)
+    headers = get_auth_headers(user)
 
     response = client.post(
         f"/api/v1/restaurants/{restaurant.id}/orders",
         json=create_order_payload(user, menu_item, promo_code="MIAMZY10"),
+        headers=headers
     )
 
     assert response.status_code == 201
@@ -111,10 +124,12 @@ def test_create_order_with_valid_promo(client, db_session):
 
 def test_create_order_with_unknown_promo(client, db_session):
     user, restaurant, menu_item, promo = create_promo_test_data(db_session)
+    headers = get_auth_headers(user)
 
     response = client.post(
         f"/api/v1/restaurants/{restaurant.id}/orders",
         json=create_order_payload(user, menu_item, promo_code="UNKNOWN"),
+        headers=headers
     )
 
     assert response.status_code == 409
@@ -129,10 +144,12 @@ def test_create_order_with_inactive_promo(client, db_session):
         db_session,
         is_active=False,
     )
+    headers = get_auth_headers(user)
 
     response = client.post(
         f"/api/v1/restaurants/{restaurant.id}/orders",
         json=create_order_payload(user, menu_item, promo_code="MIAMZY10"),
+        headers=headers
     )
 
     assert response.status_code == 409
@@ -147,6 +164,7 @@ def test_promo_max_uses_limit(client, db_session):
         db_session,
         max_uses=1,
     )
+    headers = get_auth_headers(user)
 
     payload = create_order_payload(
         user,
@@ -157,11 +175,13 @@ def test_promo_max_uses_limit(client, db_session):
     first_response = client.post(
         f"/api/v1/restaurants/{restaurant.id}/orders",
         json=payload,
+        headers=headers
     )
 
     second_response = client.post(
         f"/api/v1/restaurants/{restaurant.id}/orders",
         json=payload,
+        headers=headers
     )
 
     assert first_response.status_code == 201
@@ -177,6 +197,7 @@ def test_promo_max_uses_limit(client, db_session):
 
 def test_create_order_with_promo_not_started(client, db_session):
     user, restaurant, menu_item, promo = create_promo_test_data(db_session)
+    headers = get_auth_headers(user)
 
     promo.starts_at = datetime.now(timezone.utc) + timedelta(days=1)
     db_session.commit()
@@ -184,6 +205,7 @@ def test_create_order_with_promo_not_started(client, db_session):
     response = client.post(
         f"/api/v1/restaurants/{restaurant.id}/orders",
         json=create_order_payload(user, menu_item, promo_code="MIAMZY10"),
+        headers=headers
     )
 
     assert response.status_code == 409
@@ -195,6 +217,7 @@ def test_create_order_with_promo_not_started(client, db_session):
 
 def test_create_order_with_expired_promo(client, db_session):
     user, restaurant, menu_item, promo = create_promo_test_data(db_session)
+    headers = get_auth_headers(user)
 
     promo.expires_at = datetime.now(timezone.utc) - timedelta(days=1)
     db_session.commit()
@@ -202,6 +225,7 @@ def test_create_order_with_expired_promo(client, db_session):
     response = client.post(
         f"/api/v1/restaurants/{restaurant.id}/orders",
         json=create_order_payload(user, menu_item, promo_code="MIAMZY10"),
+        headers=headers
     )
 
     assert response.status_code == 409

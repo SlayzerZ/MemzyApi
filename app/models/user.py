@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import String
+from sqlalchemy import CheckConstraint, String
 from sqlalchemy import Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -9,6 +9,13 @@ from app.database import Base
 
 class User(Base):
     __tablename__ = "users"
+    
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('client', 'delivery', 'admin')",
+            name="ck_users_role"
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -45,7 +52,14 @@ class User(Base):
     
     password: Mapped[str | None] = mapped_column(
         String(255),
-        nullable=True
+        nullable=False
+    )
+    
+    role: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="client",
+        server_default="client"
     )
 
     orders: Mapped[list["Order"]] = relationship(
